@@ -36,3 +36,11 @@ releases:
     timeout: 1800
     values:
       - environments/{{ .Environment.Name }}/vllm.yaml
+
+  - name: observability
+    namespace: monitoring
+    chart: ../observability
+    needs:
+      - monitoring/kps
+    values:
+      - gpuNodeHourlyUsd: {{ if eq .Environment.Name "dev" }}{{ requiredEnv "GPU_NODE_HOURLY_USD" }}{{ else }}0{{ end }}

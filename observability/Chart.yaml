@@ -1,0 +1,4 @@
+apiVersion: v2
+name: observability
+description: LLM serving 的 recording rules、告警與看板
+version: 0.1.0

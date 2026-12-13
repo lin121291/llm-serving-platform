@@ -1,0 +1,2 @@
+# GPU node 每小時單價（美元）。大於 0 才會產生成本指標
+gpuNodeHourlyUsd: 0

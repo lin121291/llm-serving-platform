@@ -1,0 +1,14 @@
+[
+  {
+    "labels": {
+      "alertname": "VLLMHighTTFT",
+      "severity": "warning"
+    },
+    "annotations": {
+      "summary": "TTFT p95 超過 2 秒已持續 5 分鐘"
+    },
+    "state": "firing",
+    "activeAt": "2026-12-13T15:25:53.923359314Z",
+    "value": "4.875e+00"
+  }
+]

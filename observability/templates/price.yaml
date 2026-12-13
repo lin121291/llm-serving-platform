@@ -1,0 +1,13 @@
+{{- if gt (float64 .Values.gpuNodeHourlyUsd) 0.0 }}
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: llm-price
+  namespace: {{ .Release.Namespace }}
+spec:
+  groups:
+    - name: llm-price
+      rules:
+        - record: llm:gpu_node_hourly_usd
+          expr: vector({{ .Values.gpuNodeHourlyUsd }})
+{{- end }}

@@ -5,6 +5,7 @@ ENV_FILE ?= .env
 ENV ?= local
 CLUSTER_LOCAL := llm-local
 CLUSTER_DEV := llm-dev
+PROMETHEUS_IMAGE := prom/prometheus:v3.17.0
 
 # 使用 repo 內的 kubeconfig，不讀也不改 ~/.kube/config。
 override KUBECONFIG := $(CURDIR)/.kube/config
@@ -39,6 +40,8 @@ endif
 
 test: ## 執行所有測試
 	uv run pytest
+	docker run --rm -v $(CURDIR)/observability:/observability -w /observability/tests \
+	  --entrypoint promtool $(PROMETHEUS_IMAGE) test rules llm_test.yaml
 
 print-kubeconfig:
 	@echo $(KUBECONFIG)

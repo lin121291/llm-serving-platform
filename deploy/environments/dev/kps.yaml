@@ -16,3 +16,8 @@ grafana:
       enabled: true
       label: grafana_dashboard
       labelValue: "1"
+  # 只能透過 port-forward 連線，因此允許免登入檢視
+  grafana.ini:
+    auth.anonymous:
+      enabled: true
+      org_role: Viewer

@@ -1,0 +1,34 @@
+groups:
+  - name: llm-serving
+    rules:
+      - record: llm:gpu_nodes:count
+        expr: count(kube_node_status_allocatable{resource="nvidia_com_gpu"} > 0)
+      - record: llm:output_tokens:rate5m
+        expr: sum(rate(vllm:generation_tokens_total{namespace="llm"}[5m]))
+      - record: llm:ttft_seconds:p95
+        expr: histogram_quantile(0.95, sum by (le) (rate(vllm:time_to_first_token_seconds_bucket{namespace="llm"}[5m])))
+      - record: llm:itl_seconds:p95
+        expr: histogram_quantile(0.95, sum by (le) (rate(vllm:inter_token_latency_seconds_bucket{namespace="llm"}[5m])))
+      # 只計 GPU node。沒有流量時沒有數值，避免除以零
+      - record: llm:cost_usd_per_million_output_tokens
+        expr: |
+          (llm:gpu_nodes:count * on() llm:gpu_node_hourly_usd)
+            / on() ((llm:output_tokens:rate5m > 0) * 3600) * 1e6
+
+  - name: llm-alerts
+    rules:
+      - alert: VLLMHighTTFT
+        expr: llm:ttft_seconds:p95 > 2
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: TTFT p95 超過 2 秒已持續 5 分鐘
+      # 只涵蓋主機記憶體。GPU 記憶體不足不會讓容器出現 OOMKilled
+      - alert: VLLMOOMKilled
+        expr: |
+          max by (namespace, pod, container, reason) (
+            kube_pod_container_status_last_terminated_reason{reason="OOMKilled",namespace="llm",container="vllm"}
+          ) == 1
+        labels: {severity: critical}
+        annotations:
+          summary: vLLM 容器 {{ $labels.pod }} 因主機記憶體不足被終止

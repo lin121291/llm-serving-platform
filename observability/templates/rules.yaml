@@ -1,0 +1,8 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: llm-serving
+  namespace: {{ .Release.Namespace }}
+spec:
+  # 原始檔由 promtool 直接測試，這裡不做任何修改
+  {{- .Files.Get "rules/llm.yaml" | nindent 2 }}
