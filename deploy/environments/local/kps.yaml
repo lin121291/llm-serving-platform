@@ -1,0 +1,18 @@
+prometheus:
+  prometheusSpec:
+    # 選取所有 namespace 的 monitor 與 rule，不限這個 release 的 label
+    podMonitorSelectorNilUsesHelmValues: false
+    serviceMonitorSelectorNilUsesHelmValues: false
+    ruleSelectorNilUsesHelmValues: false
+    # 不用 PVC，拆掉環境時不會留下磁碟；歷史資料也會一併消失
+    retention: 2d
+    resources:
+      requests:
+        memory: 512Mi
+
+grafana:
+  sidecar:
+    dashboards:
+      enabled: true
+      label: grafana_dashboard
+      labelValue: "1"

@@ -1,0 +1,6 @@
+helm 4.3.3
+helmfile 1.9.0
+terragrunt 1.2.4
+terraform 1.5.7
+kind 0.31.0
+uv 0.9.16

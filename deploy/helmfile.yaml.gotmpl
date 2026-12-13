@@ -1,0 +1,27 @@
+environments:
+  local: {}
+  dev: {}
+---
+repositories:
+  - name: kedacore
+    url: https://kedacore.github.io/charts
+
+helmDefaults:
+  wait: true
+  timeout: 1200
+  createNamespace: true
+
+releases:
+  - name: kps
+    namespace: monitoring
+    chart: oci://ghcr.io/prometheus-community/charts/kube-prometheus-stack
+    version: 96.2.1
+    values:
+      - environments/{{ .Environment.Name }}/kps.yaml
+
+  - name: keda
+    namespace: keda
+    chart: kedacore/keda
+    version: 2.21.1
+    values:
+      - environments/{{ .Environment.Name }}/keda.yaml

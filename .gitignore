@@ -1,2 +1,9 @@
 .superpowers/
 .env
+.kube/
+.venv/
+.pytest_cache/
+__pycache__/
+.terraform/
+.terragrunt-cache/
+results/raw/
