@@ -1,5 +1,11 @@
 resource "google_project_service" "this" {
-  for_each = toset(["compute.googleapis.com", "container.googleapis.com"])
+  for_each = toset([
+    "compute.googleapis.com",
+    "container.googleapis.com",
+    # gke module 建立 service account 與 IAM 綁定時需要
+    "iam.googleapis.com",
+    "cloudresourcemanager.googleapis.com",
+  ])
 
   project            = var.project_id
   service            = each.value

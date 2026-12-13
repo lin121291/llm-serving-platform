@@ -53,7 +53,8 @@ def test_infra_refuses_local():
 
 def test_dev_up_order():
     out = dry("up", "ENV=dev", **DEV).stdout
-    assert out.index("-- apply") < out.index("get-credentials") < out.index("helmfile")
+    # 前置檢查必須在開始計費之前
+    assert out.index("preflight.sh") < out.index("-- apply") < out.index("get-credentials") < out.index("helmfile")
 
 
 def test_dev_down_order():

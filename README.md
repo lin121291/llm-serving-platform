@@ -42,7 +42,11 @@ kubectl -n monitoring port-forward svc/kps-grafana 3000:80
 
 ## GKE 環境
 
-另外需要 gcloud、terraform、terragrunt，以及 2 張 spot L4 的配額。把 `.env.example` 複製成 `.env` 並填入內容。
+另外需要 gcloud（含 `gke-gcloud-auth-plugin`）、terraform、terragrunt，以及 2 張 spot L4 的配額。把 `.env.example` 複製成 `.env` 並填入內容，再確認本機已就緒：
+
+```bash
+make preflight
+```
 
 ```bash
 make infra-plan ENV=dev

@@ -85,7 +85,11 @@ def test_network_has_ranges_and_keeps_apis_on_destroy(tmp_path):
     assert {x["range_name"] for x in ranges} == {"pods", "services"}
     assert r["google_compute_network.this"]["auto_create_subnetworks"] is False
     apis = [v for k, v in r.items() if k.startswith("google_project_service.")]
-    assert {a["service"] for a in apis} == {"compute.googleapis.com", "container.googleapis.com"}
+    assert {a["service"] for a in apis} == {
+        "compute.googleapis.com", "container.googleapis.com",
+        # gke module 建立 service account 與 IAM 綁定時需要
+        "iam.googleapis.com", "cloudresourcemanager.googleapis.com",
+    }
     assert all(a["disable_on_destroy"] is False for a in apis)
 
 

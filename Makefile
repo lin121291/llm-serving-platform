@@ -34,7 +34,7 @@ HELMFILE := helmfile -f deploy/helmfile.yaml.gotmpl --kube-context $(CTX) -e $(E
 LLMDBENCH_VERSION := v1.0.5
 LLMDBENCH_DIR := $(CURDIR)/.tools/llm-d-benchmark
 
-.PHONY: cluster-local up down bench-tools bench infra-validate infra-plan infra-apply infra-destroy test print-kubeconfig
+.PHONY: cluster-local up down bench-tools bench infra-validate infra-plan infra-apply infra-destroy preflight test print-kubeconfig
 
 cluster-local: ## 建立本機 kind 叢集（已存在則略過）
 	@mkdir -p .kube
@@ -47,7 +47,9 @@ up: ## 部署所有元件
 down: ## 刪除環境
 	kind delete cluster --name $(CLUSTER_LOCAL)
 else
-up: infra-apply ## 會產生費用
+up: ## 會產生費用
+	scripts/preflight.sh
+	$(MAKE) infra-apply ENV=dev
 	@mkdir -p .kube
 	gcloud container clusters get-credentials $(CLUSTER_DEV) --zone $(GCP_ZONE) --project $(GCP_PROJECT)
 	$(HELMFILE) sync
@@ -73,6 +75,9 @@ infra-validate: ## 檢查 Terraform 與 Terragrunt 設定，不連線到 GCP
 
 # prod 只有設定，沒有任何指令會套用它
 TERRAGRUNT_DEV = $(if $(filter dev,$(ENV)),,$(error 基礎設施指令需要 ENV=dev))terragrunt run --all --non-interactive --working-dir infra/live/dev
+
+preflight: ## 檢查上 GKE 前的本機工具與登入狀態，不會建立資源
+	scripts/preflight.sh
 
 infra-plan:
 	$(TERRAGRUNT_DEV) --backend-bootstrap -- plan
