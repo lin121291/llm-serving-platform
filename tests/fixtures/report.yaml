@@ -1,0 +1,19 @@
+# 取自 llm-d-benchmark 的 br_v0_2_example.yaml，只保留會用到的欄位
+version: 0.2.1
+scenario:
+  load:
+    standardized:
+      stage: 1
+      concurrency: 32
+results:
+  request_performance:
+    aggregate:
+      requests:
+        total: 640
+        failures: 0
+      throughput:
+        output_token_rate: {units: tokens/s, mean: 100.0}
+      latency:
+        time_to_first_token: {units: s, mean: 0.5, p50: 0.4, p95: 0.9}
+        inter_token_latency: {units: s/token, mean: 0.02, p95: 0.03}
+        time_per_output_token: {units: s/token, mean: 0.04}

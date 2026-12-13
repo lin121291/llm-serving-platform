@@ -2,13 +2,29 @@
 
 在 GKE L4 spot 上執行 vLLM 的小型 serving 平台：依等待佇列自動擴縮，附看板、告警與壓測。
 
-## 本機快速開始
+```
+llm-d-benchmark ──> Service ──> vLLM pod x1~2（L4 spot node x0~2）
+                                  │ /metrics
+                 dcgm-exporter ──> Prometheus ──> Grafana / Alertmanager
+                                      │
+                                    KEDA ──> HPA ──> 調整 vLLM replica
+                                                       └─ Pending pod 觸發 GKE 加 node
+```
+
+`local` 環境使用 kind 與模擬的 vLLM，不需要 GPU。`dev` 環境使用 GKE，**會產生費用**。
+
+## 本機環境
 
 需要 Docker、kind、helm、helmfile、uv（版本見 `.tool-versions`）。
 
 ```bash
 make cluster-local
 make up
+```
+
+刪除：
+
+```bash
 make down
 ```
 
@@ -17,3 +33,53 @@ make down
 ```bash
 export KUBECONFIG=$PWD/.kube/config
 ```
+
+看板（免登入，只能透過 port-forward 連線）：
+
+```bash
+kubectl -n monitoring port-forward svc/kps-grafana 3000:80
+```
+
+## GKE 環境
+
+另外需要 gcloud、terraform、terragrunt，以及 2 張 spot L4 的配額。把 `.env.example` 複製成 `.env` 並填入內容。
+
+```bash
+make infra-plan ENV=dev
+```
+
+```bash
+make up ENV=dev
+```
+
+```bash
+make down ENV=dev
+```
+
+`make down` 最後會檢查是否還有會計費的 VM、磁碟或叢集。Terraform state 的 bucket 會保留。`prod` 只有設定檔，沒有任何指令會套用它。
+
+Prometheus 不使用永久磁碟，拆除環境後歷史資料會一併消失。
+
+## 壓測
+
+```bash
+make bench-tools
+```
+
+```bash
+make bench EXP=smoke MNS=2 RUN=1
+```
+
+`MNS` 必須與目前部署的 `--max-num-seqs` 相同，否則會中止。原始結果在 `results/raw/`（不進版控），用 `benchmark/summarize.py` 整理成表格。
+
+## 測試
+
+```bash
+make test
+```
+
+## 已知限制
+
+- OOMKilled 告警只涵蓋主機記憶體，GPU 記憶體不足不會觸發。
+- 成本只計 GPU node，不含 system node 與磁碟。
+- 模型每次啟動都重新下載，沒有快取。

@@ -1,0 +1,29 @@
+load:
+  type: concurrent
+  stages:
+    # 先低負載，再持續高負載。高負載時間要超過冷啟動時間的 2 倍，且至少 15 分鐘，
+    # num_requests 依實測吞吐量調整
+    - {concurrency_level: 4, num_requests: 80}
+    - {concurrency_level: 128, num_requests: 20000}
+api:
+  type: completion
+  streaming: true
+server:
+  type: vllm
+  model_name: REPLACE_ENV_LLMDBENCH_DEPLOY_CURRENT_MODEL
+  base_url: REPLACE_ENV_LLMDBENCH_HARNESS_STACK_ENDPOINT_URL
+  ignore_eos: true
+tokenizer:
+  pretrained_model_name_or_path: REPLACE_ENV_LLMDBENCH_DEPLOY_CURRENT_MODEL
+data:
+  type: random
+  input_distribution: {min: 128, max: 1024, mean: 512, std_dev: 128}
+  output_distribution: {min: 32, max: 256, mean: 128, std_dev: 32}
+report:
+  request_lifecycle:
+    summary: true
+    per_stage: true
+    per_request: true
+storage:
+  local_storage:
+    path: /workspace

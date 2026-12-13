@@ -1,0 +1,28 @@
+load:
+  type: concurrent
+  stages:
+    # 只用來確認流程可用，不是效能量測
+    - {concurrency_level: 1, num_requests: 4}
+    - {concurrency_level: 2, num_requests: 8}
+api:
+  type: completion
+  streaming: true
+server:
+  type: vllm
+  model_name: REPLACE_ENV_LLMDBENCH_DEPLOY_CURRENT_MODEL
+  base_url: REPLACE_ENV_LLMDBENCH_HARNESS_STACK_ENDPOINT_URL
+  ignore_eos: true
+tokenizer:
+  pretrained_model_name_or_path: REPLACE_ENV_LLMDBENCH_DEPLOY_CURRENT_MODEL
+data:
+  type: random
+  input_distribution: {min: 128, max: 1024, mean: 512, std_dev: 128}
+  output_distribution: {min: 32, max: 256, mean: 128, std_dev: 32}
+report:
+  request_lifecycle:
+    summary: true
+    per_stage: true
+    per_request: true
+storage:
+  local_storage:
+    path: /workspace
