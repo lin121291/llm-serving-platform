@@ -2,10 +2,10 @@
 apiVersion: keda.sh/v1alpha1
 kind: ScaledObject
 metadata:
-  name: vllm
+  name: {{ .Release.Name }}
   namespace: {{ .Release.Namespace }}
 spec:
-  scaleTargetRef: {name: vllm}
+  scaleTargetRef: {name: {{ .Release.Name }}}
   minReplicaCount: {{ .Values.keda.min }}
   maxReplicaCount: {{ .Values.keda.max }}
   advanced:
@@ -17,6 +17,7 @@ spec:
     - type: prometheus
       metadata:
         serverAddress: {{ .Values.keda.prometheusAddress }}
-        query: sum(vllm:num_requests_waiting{namespace="{{ .Release.Namespace }}"})
+        # job 由 PodMonitor 產生，格式為 namespace/名稱，用來區分不同模型
+        query: sum(vllm:num_requests_waiting{job="{{ .Release.Namespace }}/{{ .Release.Name }}"})
         threshold: {{ .Values.keda.threshold | quote }}
 {{- end }}

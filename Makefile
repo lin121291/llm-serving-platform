@@ -3,6 +3,8 @@ ENV_FILE ?= .env
 -include $(ENV_FILE)
 
 ENV ?= local
+# 部署的模型數量，1 或 2
+MODELS ?= 1
 CLUSTER_LOCAL := llm-local
 CLUSTER_DEV := llm-dev
 PROMETHEUS_IMAGE := prom/prometheus:v3.17.0
@@ -10,7 +12,7 @@ PROMETHEUS_IMAGE := prom/prometheus:v3.17.0
 # 使用 repo 內的 kubeconfig，不讀也不改 ~/.kube/config。
 override KUBECONFIG := $(CURDIR)/.kube/config
 export KUBECONFIG
-export GCP_PROJECT GCP_ZONE GPU_NODE_HOURLY_USD
+export GCP_PROJECT GCP_ZONE GPU_NODE_HOURLY_USD MODELS
 
 ifeq ($(ENV),local)
   CTX := kind-$(CLUSTER_LOCAL)

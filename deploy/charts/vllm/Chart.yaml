@@ -1,4 +1,4 @@
 apiVersion: v2
 name: vllm
-description: 單一模型的 vLLM 服務，依等待佇列自動擴縮
+description: 單一模型的 vLLM 服務，依等待佇列自動擴縮。每個模型一個 release，資源以 release 名稱命名
 version: 0.1.0

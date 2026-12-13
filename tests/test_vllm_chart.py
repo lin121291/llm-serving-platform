@@ -6,11 +6,11 @@ import yaml
 ROOT = Path(__file__).resolve().parent.parent
 
 
-def render(env, *extra):
+def render(env, *extra, release="vllm"):
     """回傳 chart 算繪結果，以 kind 為 key。"""
     out = subprocess.run(
-        ["helm", "template", "vllm", "deploy/charts/vllm", "-n", "llm",
-         "-f", f"deploy/environments/{env}/vllm.yaml", *extra],
+        ["helm", "template", release, "deploy/charts/vllm", "-n", "llm",
+         "-f", f"deploy/environments/{env}/{release}.yaml", *extra],
         capture_output=True, text=True, cwd=ROOT, check=True,
     ).stdout
     return {d["kind"]: d for d in yaml.safe_load_all(out) if d}
@@ -41,7 +41,7 @@ def test_scaled_object():
     assert (so["minReplicaCount"], so["maxReplicaCount"]) == (1, 2)
     t = so["triggers"][0]["metadata"]
     assert t["serverAddress"] == "http://prometheus-operated.monitoring.svc:9090"
-    assert t["query"] == 'sum(vllm:num_requests_waiting{namespace="llm"})'
+    assert t["query"] == 'sum(vllm:num_requests_waiting{job="llm/vllm"})'
     assert t["threshold"] == "5"
     down = so["advanced"]["horizontalPodAutoscalerConfig"]["behavior"]["scaleDown"]
     assert down["stabilizationWindowSeconds"] == 300
@@ -89,3 +89,26 @@ def test_service_links_disabled():
     # Service 名為 vllm 時，Kubernetes 會注入 VLLM_PORT=tcp://...，
     # 而 vLLM 會把 VLLM_PORT 當成自己的設定並啟動失敗。
     assert render("dev")["Deployment"]["spec"]["template"]["spec"]["enableServiceLinks"] is False
+
+
+def test_second_model_is_isolated_from_the_first():
+    a, b = render("dev"), render("dev", release="vllm-small")
+    for kind in ("Deployment", "Service", "PodMonitor", "ScaledObject"):
+        assert (a[kind]["metadata"]["name"], b[kind]["metadata"]["name"]) == ("vllm", "vllm-small")
+    pod_labels = lambda r: r["Deployment"]["spec"]["template"]["metadata"]["labels"]
+    for kind in ("Service", "PodMonitor"):
+        sel = b[kind]["spec"]["selector"]
+        assert sel.get("matchLabels", sel) == pod_labels(b) != pod_labels(a)
+    so = b["ScaledObject"]["spec"]
+    assert so["scaleTargetRef"]["name"] == "vllm-small"
+    assert 'job="llm/vllm-small"' in so["triggers"][0]["metadata"]["query"]
+
+
+def test_second_model_is_pinned_and_uses_one_gpu():
+    r = render("dev", release="vllm-small")
+    c = r["Deployment"]["spec"]["template"]["spec"]["containers"][0]
+    a = " ".join(c["args"])
+    assert "Qwen/Qwen2.5-1.5B-Instruct" in a
+    assert "--revision 989aa7980e4cf806f80c7fef2b1adb7bc71aa306" in a
+    assert c["resources"]["limits"]["nvidia.com/gpu"] == 1
+    assert r["ScaledObject"]["spec"]["maxReplicaCount"] == 1

@@ -2,9 +2,11 @@ environments:
   local:
     values:
       - dcgm: {enabled: false}
+      - smallModel: {enabled: {{ eq (env "MODELS" | default "1") "2" }}}
   dev:
     values:
       - dcgm: {enabled: true}
+      - smallModel: {enabled: {{ eq (env "MODELS" | default "1") "2" }}}
 ---
 repositories:
   - name: kedacore
@@ -42,6 +44,21 @@ releases:
     timeout: 1800
     values:
       - environments/{{ .Environment.Name }}/vllm.yaml
+      {{- if and .Values.smallModel.enabled (eq .Environment.Name "dev") }}
+      # GPU 配額是 2 張，第二個模型佔用一張，所以這裡不再擴到 2
+      - keda: {max: 1}
+      {{- end }}
+
+  - name: vllm-small
+    namespace: llm
+    chart: charts/vllm
+    condition: smallModel.enabled
+    needs:
+      - monitoring/kps
+      - keda/keda
+    timeout: 1800
+    values:
+      - environments/{{ .Environment.Name }}/vllm-small.yaml
 
   - name: observability
     namespace: monitoring

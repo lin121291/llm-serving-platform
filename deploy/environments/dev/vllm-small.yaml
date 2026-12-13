@@ -1,0 +1,28 @@
+# 第二個模型，用 MODELS=2 啟用。固定 1 個 replica
+image:
+  repository: vllm/vllm-openai
+  tag: v0.35.0
+
+args:
+  - Qwen/Qwen2.5-1.5B-Instruct
+  - --revision
+  - 989aa7980e4cf806f80c7fef2b1adb7bc71aa306
+  - --max-model-len
+  - "8192"
+
+maxNumSeqs: 32
+
+resources:
+  requests:
+    cpu: "2"
+    memory: 10Gi
+    nvidia.com/gpu: 1
+  limits:
+    memory: 12Gi
+    nvidia.com/gpu: 1
+
+shmSize: 2Gi
+startupFailureThreshold: 120
+
+keda:
+  max: 1

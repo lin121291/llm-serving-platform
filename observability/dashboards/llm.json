@@ -104,8 +104,8 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum(vllm:num_requests_waiting{namespace=\"llm\"})",
-          "legendFormat": "等待中",
+          "expr": "sum by (job) (vllm:num_requests_waiting{namespace=\"llm\"})",
+          "legendFormat": "等待中 {{job}}",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"
@@ -146,8 +146,8 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "histogram_quantile(0.5, sum by (le) (rate(vllm:time_to_first_token_seconds_bucket{namespace=\"llm\"}[5m])))",
-          "legendFormat": "p50",
+          "expr": "histogram_quantile(0.5, sum by (job, le) (rate(vllm:time_to_first_token_seconds_bucket{namespace=\"llm\"}[5m])))",
+          "legendFormat": "p50 {{job}}",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"
@@ -155,8 +155,8 @@
         },
         {
           "refId": "B",
-          "expr": "histogram_quantile(0.95, sum by (le) (rate(vllm:time_to_first_token_seconds_bucket{namespace=\"llm\"}[5m])))",
-          "legendFormat": "p95",
+          "expr": "histogram_quantile(0.95, sum by (job, le) (rate(vllm:time_to_first_token_seconds_bucket{namespace=\"llm\"}[5m])))",
+          "legendFormat": "p95 {{job}}",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"
@@ -188,8 +188,8 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "histogram_quantile(0.5, sum by (le) (rate(vllm:inter_token_latency_seconds_bucket{namespace=\"llm\"}[5m])))",
-          "legendFormat": "p50",
+          "expr": "histogram_quantile(0.5, sum by (job, le) (rate(vllm:inter_token_latency_seconds_bucket{namespace=\"llm\"}[5m])))",
+          "legendFormat": "p50 {{job}}",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"
@@ -197,8 +197,8 @@
         },
         {
           "refId": "B",
-          "expr": "histogram_quantile(0.95, sum by (le) (rate(vllm:inter_token_latency_seconds_bucket{namespace=\"llm\"}[5m])))",
-          "legendFormat": "p95",
+          "expr": "histogram_quantile(0.95, sum by (job, le) (rate(vllm:inter_token_latency_seconds_bucket{namespace=\"llm\"}[5m])))",
+          "legendFormat": "p95 {{job}}",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"
@@ -264,7 +264,16 @@
         {
           "refId": "A",
           "expr": "llm:cost_usd_per_million_output_tokens",
-          "legendFormat": "USD",
+          "legendFormat": "整體",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          }
+        },
+        {
+          "refId": "B",
+          "expr": "llm:model_cost_usd_per_million_output_tokens",
+          "legendFormat": "{{job}}",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"
@@ -296,8 +305,8 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "kube_deployment_status_replicas{namespace=\"llm\",deployment=\"vllm\"}",
-          "legendFormat": "replica 總數",
+          "expr": "kube_deployment_status_replicas{namespace=\"llm\",deployment=~\"vllm.*\"}",
+          "legendFormat": "replica 總數 {{deployment}}",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"
@@ -305,8 +314,8 @@
         },
         {
           "refId": "B",
-          "expr": "kube_deployment_status_replicas_ready{namespace=\"llm\",deployment=\"vllm\"}",
-          "legendFormat": "replica ready",
+          "expr": "kube_deployment_status_replicas_ready{namespace=\"llm\",deployment=~\"vllm.*\"}",
+          "legendFormat": "replica ready {{deployment}}",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"

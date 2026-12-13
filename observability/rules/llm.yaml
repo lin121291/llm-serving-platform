@@ -6,14 +6,20 @@ groups:
       - record: llm:output_tokens:rate5m
         expr: sum(rate(vllm:generation_tokens_total{namespace="llm"}[5m]))
       - record: llm:ttft_seconds:p95
-        expr: histogram_quantile(0.95, sum by (le) (rate(vllm:time_to_first_token_seconds_bucket{namespace="llm"}[5m])))
+        expr: histogram_quantile(0.95, sum by (job, le) (rate(vllm:time_to_first_token_seconds_bucket{namespace="llm"}[5m])))
       - record: llm:itl_seconds:p95
-        expr: histogram_quantile(0.95, sum by (le) (rate(vllm:inter_token_latency_seconds_bucket{namespace="llm"}[5m])))
+        expr: histogram_quantile(0.95, sum by (job, le) (rate(vllm:inter_token_latency_seconds_bucket{namespace="llm"}[5m])))
       # 只計 GPU node。沒有流量時沒有數值，避免除以零
       - record: llm:cost_usd_per_million_output_tokens
         expr: |
           (llm:gpu_nodes:count * on() llm:gpu_node_hourly_usd)
             / on() ((llm:output_tokens:rate5m > 0) * 3600) * 1e6
+      # 各模型的成本：以該模型正在執行的 pod 數（每個 pod 一張 GPU）計算，
+      # 不含尚未分配給任何模型的 GPU node
+      - record: llm:model_cost_usd_per_million_output_tokens
+        expr: |
+          (count by (job) (vllm:num_requests_running{namespace="llm"}) * on() group_left() llm:gpu_node_hourly_usd)
+            / on(job) ((sum by (job) (rate(vllm:generation_tokens_total{namespace="llm"}[5m])) > 0) * 3600) * 1e6
 
   - name: llm-alerts
     rules:
@@ -22,7 +28,7 @@ groups:
         for: 5m
         labels: {severity: warning}
         annotations:
-          summary: TTFT p95 超過 2 秒已持續 5 分鐘
+          summary: '{{ $labels.job }} 的 TTFT p95 超過 2 秒已持續 5 分鐘'
       # 只涵蓋主機記憶體。GPU 記憶體不足不會讓容器出現 OOMKilled
       - alert: VLLMOOMKilled
         expr: |

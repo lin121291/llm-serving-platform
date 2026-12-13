@@ -13,7 +13,7 @@ tests:
         values: 4x40
       - series: llm:gpu_node_hourly_usd
         values: 0.36x40
-      - series: 'vllm:generation_tokens_total{namespace="llm",pod="p"}'
+      - series: 'vllm:generation_tokens_total{namespace="llm",job="llm/vllm",pod="p"}'
         values: 0+3000x40
     promql_expr_test:
       - expr: round(llm:cost_usd_per_million_output_tokens, 0.0001)
@@ -43,11 +43,11 @@ tests:
   - name: TTFT p95 超過 2 秒並持續 5 分鐘才告警
     interval: 30s
     input_series:
-      - series: 'vllm:time_to_first_token_seconds_bucket{namespace="llm",pod="p",le="2.5"}'
+      - series: 'vllm:time_to_first_token_seconds_bucket{namespace="llm",job="llm/vllm",pod="p",le="2.5"}'
         values: 0x60
-      - series: 'vllm:time_to_first_token_seconds_bucket{namespace="llm",pod="p",le="5"}'
+      - series: 'vllm:time_to_first_token_seconds_bucket{namespace="llm",job="llm/vllm",pod="p",le="5"}'
         values: 0+10x60
-      - series: 'vllm:time_to_first_token_seconds_bucket{namespace="llm",pod="p",le="+Inf"}'
+      - series: 'vllm:time_to_first_token_seconds_bucket{namespace="llm",job="llm/vllm",pod="p",le="+Inf"}'
         values: 0+10x60
     alert_rule_test:
       - eval_time: 4m
@@ -58,15 +58,16 @@ tests:
         exp_alerts:
           - exp_labels:
               severity: warning
+              job: llm/vllm
             exp_annotations:
-              summary: TTFT p95 超過 2 秒已持續 5 分鐘
+              summary: llm/vllm 的 TTFT p95 超過 2 秒已持續 5 分鐘
 
   - name: TTFT 正常時不告警
     interval: 30s
     input_series:
-      - series: 'vllm:time_to_first_token_seconds_bucket{namespace="llm",pod="p",le="0.5"}'
+      - series: 'vllm:time_to_first_token_seconds_bucket{namespace="llm",job="llm/vllm",pod="p",le="0.5"}'
         values: 0+10x60
-      - series: 'vllm:time_to_first_token_seconds_bucket{namespace="llm",pod="p",le="+Inf"}'
+      - series: 'vllm:time_to_first_token_seconds_bucket{namespace="llm",job="llm/vllm",pod="p",le="+Inf"}'
         values: 0+10x60
     alert_rule_test:
       - eval_time: 20m
@@ -94,3 +95,52 @@ tests:
               reason: OOMKilled
             exp_annotations:
               summary: vLLM 容器 p 因主機記憶體不足被終止
+
+  - name: 一個模型變慢時，不會被另一個快的模型掩蓋
+    interval: 30s
+    input_series:
+      - series: 'vllm:time_to_first_token_seconds_bucket{namespace="llm",job="llm/vllm",pod="p",le="2.5"}'
+        values: 0x60
+      - series: 'vllm:time_to_first_token_seconds_bucket{namespace="llm",job="llm/vllm",pod="p",le="5"}'
+        values: 0+1x60
+      - series: 'vllm:time_to_first_token_seconds_bucket{namespace="llm",job="llm/vllm",pod="p",le="+Inf"}'
+        values: 0+1x60
+      - series: 'vllm:time_to_first_token_seconds_bucket{namespace="llm",job="llm/vllm-small",pod="q",le="0.5"}'
+        values: 0+100x60
+      - series: 'vllm:time_to_first_token_seconds_bucket{namespace="llm",job="llm/vllm-small",pod="q",le="5"}'
+        values: 0+100x60
+      - series: 'vllm:time_to_first_token_seconds_bucket{namespace="llm",job="llm/vllm-small",pod="q",le="+Inf"}'
+        values: 0+100x60
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: VLLMHighTTFT
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: llm/vllm
+            exp_annotations:
+              summary: llm/vllm 的 TTFT p95 超過 2 秒已持續 5 分鐘
+
+  - name: 各模型的成本依自己佔用的 GPU 與產出計算
+    interval: 30s
+    input_series:
+      - series: llm:gpu_node_hourly_usd
+        values: 0.36x40
+      - series: 'vllm:num_requests_running{namespace="llm",job="llm/vllm",pod="a"}'
+        values: 1x40
+      - series: 'vllm:num_requests_running{namespace="llm",job="llm/vllm",pod="b"}'
+        values: 1x40
+      - series: 'vllm:num_requests_running{namespace="llm",job="llm/vllm-small",pod="c"}'
+        values: 1x40
+      - series: 'vllm:generation_tokens_total{namespace="llm",job="llm/vllm",pod="a"}'
+        values: 0+3000x40
+      - series: 'vllm:generation_tokens_total{namespace="llm",job="llm/vllm-small",pod="c"}'
+        values: 0+6000x40
+    promql_expr_test:
+      - expr: round(llm:model_cost_usd_per_million_output_tokens, 0.0001)
+        eval_time: 15m
+        exp_samples:
+          - labels: '{job="llm/vllm"}'
+            value: 2
+          - labels: '{job="llm/vllm-small"}'
+            value: 0.5

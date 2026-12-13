@@ -1,9 +1,9 @@
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: vllm
+  name: {{ .Release.Name }}
   namespace: {{ .Release.Namespace }}
-  labels: {app: vllm}
+  labels: {app: {{ .Release.Name }}}
 spec:
   {{- if not .Values.keda.enabled }}
   replicas: 1
@@ -15,10 +15,10 @@ spec:
   # 預設 600 秒會在模型下載完成前就判定失敗
   progressDeadlineSeconds: {{ add (mul 10 (int .Values.startupFailureThreshold)) 600 }}
   selector:
-    matchLabels: {app: vllm}
+    matchLabels: {app: {{ .Release.Name }}}
   template:
     metadata:
-      labels: {app: vllm}
+      labels: {app: {{ .Release.Name }}}
     spec:
       # 避免 Kubernetes 注入 VLLM_PORT=tcp://...，它會與 vLLM 的設定衝突
       enableServiceLinks: false

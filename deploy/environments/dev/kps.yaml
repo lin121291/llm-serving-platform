@@ -21,3 +21,9 @@ grafana:
     auth.anonymous:
       enabled: true
       org_role: Viewer
+
+# kind 與 GKE 都無法抓取這些元件，開著只會產生誤報
+kubeControllerManager: {enabled: false}
+kubeScheduler: {enabled: false}
+kubeEtcd: {enabled: false}
+kubeProxy: {enabled: false}
