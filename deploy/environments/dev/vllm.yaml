@@ -1,0 +1,24 @@
+image:
+  repository: vllm/vllm-openai
+  tag: v0.35.0
+
+args:
+  - Qwen/Qwen2.5-7B-Instruct-AWQ
+  - --revision
+  - b25037543e9394b818fdfca67ab2a00ecc7dd641
+  - --max-model-len
+  - "8192"
+
+maxNumSeqs: 32
+
+resources:
+  requests:
+    cpu: "2"
+    memory: 10Gi
+    nvidia.com/gpu: 1
+  limits:
+    memory: 12Gi
+    nvidia.com/gpu: 1
+
+shmSize: 2Gi
+startupFailureThreshold: 120

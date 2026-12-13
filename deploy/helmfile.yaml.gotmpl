@@ -25,3 +25,14 @@ releases:
     version: 2.21.1
     values:
       - environments/{{ .Environment.Name }}/keda.yaml
+
+  - name: vllm
+    namespace: llm
+    chart: charts/vllm
+    needs:
+      - monitoring/kps
+      - keda/keda
+    # 首次啟動要下載 image 與模型
+    timeout: 1800
+    values:
+      - environments/{{ .Environment.Name }}/vllm.yaml

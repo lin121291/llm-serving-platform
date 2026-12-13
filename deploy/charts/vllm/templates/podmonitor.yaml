@@ -1,0 +1,10 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: vllm
+  namespace: {{ .Release.Namespace }}
+spec:
+  selector:
+    matchLabels: {app: vllm}
+  podMetricsEndpoints:
+    - {port: http, path: /metrics, interval: 15s}

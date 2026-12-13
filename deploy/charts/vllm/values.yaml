@@ -1,0 +1,25 @@
+image:
+  repository: ""
+  tag: ""
+
+# 空的 command 代表使用 image 的 entrypoint
+command: []
+# --port 與 --max-num-seqs 由 template 加上，不要寫在這裡
+args: []
+maxNumSeqs: 32
+
+resources: {}
+# 大於 0 時掛載記憶體型 /dev/shm，例如 2Gi
+shmSize: ""
+
+# startup probe 每 10 秒檢查一次，總等待時間 = 10 x 這個值
+startupFailureThreshold: 120
+
+keda:
+  enabled: true
+  prometheusAddress: http://prometheus-operated.monitoring.svc:9090
+  # 每個 replica 可接受的等待請求數
+  threshold: 5
+  min: 1
+  max: 2
+  scaleDownSeconds: 300

@@ -1,0 +1,22 @@
+{{- if .Values.keda.enabled }}
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: vllm
+  namespace: {{ .Release.Namespace }}
+spec:
+  scaleTargetRef: {name: vllm}
+  minReplicaCount: {{ .Values.keda.min }}
+  maxReplicaCount: {{ .Values.keda.max }}
+  advanced:
+    horizontalPodAutoscalerConfig:
+      behavior:
+        scaleDown:
+          stabilizationWindowSeconds: {{ .Values.keda.scaleDownSeconds }}
+  triggers:
+    - type: prometheus
+      metadata:
+        serverAddress: {{ .Values.keda.prometheusAddress }}
+        query: sum(vllm:num_requests_waiting{namespace="{{ .Release.Namespace }}"})
+        threshold: {{ .Values.keda.threshold | quote }}
+{{- end }}

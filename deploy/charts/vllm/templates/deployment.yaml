@@ -1,0 +1,58 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: vllm
+  namespace: {{ .Release.Namespace }}
+  labels: {app: vllm}
+spec:
+  {{- if not .Values.keda.enabled }}
+  replicas: 1
+  {{- end }}
+  # GPU 最多兩張，更新時先停舊 pod，不等第三張 GPU
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: {maxSurge: 0, maxUnavailable: 1}
+  # 預設 600 秒會在模型下載完成前就判定失敗
+  progressDeadlineSeconds: {{ add (mul 10 (int .Values.startupFailureThreshold)) 600 }}
+  selector:
+    matchLabels: {app: vllm}
+  template:
+    metadata:
+      labels: {app: vllm}
+    spec:
+      # 避免 Kubernetes 注入 VLLM_PORT=tcp://...，它會與 vLLM 的設定衝突
+      enableServiceLinks: false
+      containers:
+        - name: vllm
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          {{- with .Values.command }}
+          command: {{- toYaml . | nindent 12 }}
+          {{- end }}
+          args:
+            {{- range .Values.args }}
+            - {{ . | quote }}
+            {{- end }}
+            - "--port"
+            - "8000"
+            - "--max-num-seqs"
+            - {{ int .Values.maxNumSeqs | quote }}
+          ports:
+            - {name: http, containerPort: 8000}
+          startupProbe:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 10
+            failureThreshold: {{ .Values.startupFailureThreshold }}
+          readinessProbe:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 5
+            timeoutSeconds: 5
+          resources: {{- toYaml .Values.resources | nindent 12 }}
+          {{- if .Values.shmSize }}
+          volumeMounts:
+            - {name: shm, mountPath: /dev/shm}
+          {{- end }}
+      {{- if .Values.shmSize }}
+      volumes:
+        - name: shm
+          emptyDir: {medium: Memory, sizeLimit: {{ .Values.shmSize }}}
+      {{- end }}
