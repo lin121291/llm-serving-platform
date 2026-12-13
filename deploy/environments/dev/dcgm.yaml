@@ -1,0 +1,32 @@
+# GKE 把 NVIDIA driver 裝在 node 的 /home/kubernetes/bin/nvidia
+extraHostVolumes:
+  - name: nvidia-install-dir
+    hostPath: /home/kubernetes/bin/nvidia
+extraVolumeMounts:
+  - name: nvidia-install-dir
+    mountPath: /usr/local/nvidia
+    readOnly: true
+extraEnv:
+  - name: LD_LIBRARY_PATH
+    value: /usr/local/nvidia/lib64
+
+securityContext:
+  privileged: true
+  runAsNonRoot: false
+  runAsUser: 0
+  capabilities: null
+  allowPrivilegeEscalation: true
+
+tolerations:
+  - operator: Exists
+affinity:
+  nodeAffinity:
+    requiredDuringSchedulingIgnoredDuringExecution:
+      nodeSelectorTerms:
+        - matchExpressions:
+            - key: cloud.google.com/gke-accelerator
+              operator: Exists
+
+serviceMonitor:
+  interval: 15s
+  scrapeTimeout: 10s

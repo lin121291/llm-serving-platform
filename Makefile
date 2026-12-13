@@ -24,19 +24,57 @@ endif
 
 HELMFILE := helmfile -f deploy/helmfile.yaml.gotmpl --kube-context $(CTX) -e $(ENV)
 
-.PHONY: cluster-local up down test print-kubeconfig
+LLMDBENCH_VERSION := v1.0.5
+LLMDBENCH_DIR := $(CURDIR)/.tools/llm-d-benchmark
+
+.PHONY: cluster-local up down bench-tools bench infra-validate infra-plan infra-apply infra-destroy test print-kubeconfig
 
 cluster-local: ## 建立本機 kind 叢集（已存在則略過）
 	@mkdir -p .kube
 	@kind get clusters | grep -qx $(CLUSTER_LOCAL) || kind create cluster --name $(CLUSTER_LOCAL) --wait 120s
 
+ifeq ($(ENV),local)
 up: ## 部署所有元件
 	$(HELMFILE) sync
 
-ifeq ($(ENV),local)
-down: ## 刪除本機叢集
+down: ## 刪除環境
 	kind delete cluster --name $(CLUSTER_LOCAL)
+else
+up: infra-apply ## 會產生費用
+	@mkdir -p .kube
+	gcloud container clusters get-credentials $(CLUSTER_DEV) --zone $(GCP_ZONE) --project $(GCP_PROJECT)
+	$(HELMFILE) sync
+
+down:
+	-$(HELMFILE) destroy
+	$(MAKE) infra-destroy ENV=dev
+	scripts/check-leftovers.sh
 endif
+
+bench-tools: ## 安裝固定版本的 llm-d-benchmark
+	@test -d $(LLMDBENCH_DIR) || git -c advice.detachedHead=false clone -q --depth 1 -b $(LLMDBENCH_VERSION) https://github.com/llm-d/llm-d-benchmark $(LLMDBENCH_DIR)
+	cd $(LLMDBENCH_DIR) && uv venv -q --allow-existing --python 3.14 .venv && uv pip install -q --python .venv -e .
+
+bench: ## 執行一次壓測：make bench EXP=compare MNS=32 RUN=1
+	CTX=$(CTX) LLMDBENCH_DIR=$(LLMDBENCH_DIR) PRICE_CHECKED_ON=$(PRICE_CHECKED_ON) benchmark/run.sh $(EXP) $(MNS) $(RUN)
+
+infra-validate: ## 檢查 Terraform 與 Terragrunt 設定，不連線到 GCP
+	terraform fmt -check -recursive infra/modules
+	terragrunt hcl fmt --check --working-dir infra/live
+	GCP_PROJECT=validate-only GCP_ZONE=asia-east1-a terragrunt hcl validate --working-dir infra/live
+	uv run pytest -q tests/test_infra.py
+
+# prod 只有設定，沒有任何指令會套用它
+TERRAGRUNT_DEV = $(if $(filter dev,$(ENV)),,$(error 基礎設施指令需要 ENV=dev))terragrunt run --all --non-interactive --working-dir infra/live/dev
+
+infra-plan:
+	$(TERRAGRUNT_DEV) --backend-bootstrap -- plan
+
+infra-apply: ## 會產生費用
+	$(TERRAGRUNT_DEV) --backend-bootstrap -- apply
+
+infra-destroy:
+	$(TERRAGRUNT_DEV) -- destroy
 
 test: ## 執行所有測試
 	uv run pytest

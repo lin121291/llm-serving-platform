@@ -1,10 +1,16 @@
 environments:
-  local: {}
-  dev: {}
+  local:
+    values:
+      - dcgm: {enabled: false}
+  dev:
+    values:
+      - dcgm: {enabled: true}
 ---
 repositories:
   - name: kedacore
     url: https://kedacore.github.io/charts
+  - name: nvidia-dcgm
+    url: https://nvidia.github.io/dcgm-exporter/helm-charts
 
 helmDefaults:
   wait: true
@@ -44,3 +50,14 @@ releases:
       - monitoring/kps
     values:
       - gpuNodeHourlyUsd: {{ if eq .Environment.Name "dev" }}{{ requiredEnv "GPU_NODE_HOURLY_USD" }}{{ else }}0{{ end }}
+
+  # 只有 dev 有 GPU
+  - name: dcgm-exporter
+    namespace: monitoring
+    chart: nvidia-dcgm/dcgm-exporter
+    version: 4.10.0
+    condition: dcgm.enabled
+    needs:
+      - monitoring/kps
+    values:
+      - environments/dev/dcgm.yaml

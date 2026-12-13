@@ -35,3 +35,33 @@ def test_kubeconfig_is_repo_local():
         env={"PATH": os.environ["PATH"], "KUBECONFIG": "/somewhere/else"},
     )
     assert r.stdout.strip() == str(ROOT / ".kube" / "config")
+
+
+DEV = dict(GCP_PROJECT="p", GCP_ZONE="asia-east1-a", GPU_NODE_HOURLY_USD="1")
+
+
+def test_infra_targets_only_touch_dev():
+    for target in ("infra-plan", "infra-apply", "infra-destroy"):
+        out = dry(target, "ENV=dev", **DEV).stdout
+        assert "infra/live/dev" in out and "prod" not in out
+
+
+def test_infra_refuses_local():
+    r = dry("infra-apply", "ENV=local")
+    assert r.returncode != 0 and "ENV=dev" in r.stderr
+
+
+def test_dev_up_order():
+    out = dry("up", "ENV=dev", **DEV).stdout
+    assert out.index("-- apply") < out.index("get-credentials") < out.index("helmfile")
+
+
+def test_dev_down_order():
+    out = dry("down", "ENV=dev", **DEV).stdout
+    assert out.index("helmfile") < out.index("-- destroy") < out.index("check-leftovers.sh")
+    assert "kind delete" not in out
+
+
+def test_local_up_does_not_touch_cloud():
+    out = dry("up", "ENV=local").stdout
+    assert "terragrunt" not in out and "gcloud" not in out
