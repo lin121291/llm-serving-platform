@@ -11,6 +11,21 @@ llm-d-benchmark ──> Service ──> vLLM pod x1~2（L4 spot node x0~2）
                                                        └─ Pending pod 觸發 GKE 加 node
 ```
 
+## 目前狀態
+
+| 項目 | 狀態 |
+|---|---|
+| 本機環境（kind 加模擬的 vLLM） | 可執行，已實測 1→2→1 擴縮與 TTFT 告警 |
+| 壓測流程 | 已對模擬器完整執行一次 |
+| GKE 基礎設施、GPU Operator 模式 | 已通過離線檢查，**尚未部署** |
+| 真實 GPU 的效能、成本與擴縮時間 | 尚未量測 |
+
+`results/` 目前的內容都來自模擬器，不是效能數據。
+
+設計與取捨見[設計文件](docs/superpowers/specs/2026-12-13-v1-vertical-slice-design.md)，後續步驟見[實作計畫](docs/superpowers/plans/2026-12-13-v1-vertical-slice.md)。
+
+## 環境
+
 `local` 環境使用 kind 與模擬的 vLLM，不需要 GPU。`dev` 環境使用 GKE，**會產生費用**。
 
 ## 本機環境
