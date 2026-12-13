@@ -60,6 +60,18 @@ make down ENV=dev
 
 Prometheus 不使用永久磁碟，拆除環境後歷史資料會一併消失。
 
+### 第二個模型
+
+`MODELS=2` 會多部署 `Qwen/Qwen2.5-1.5B-Instruct`（release `vllm-small`）。擴縮、TTFT 告警與成本都依模型分開計算。dev 的 GPU 配額是 2 張，所以兩個模型各固定 1 個 replica。
+
+```bash
+make up MODELS=2
+```
+
+### GPU driver
+
+預設由 GKE 安裝 driver。`GPU_DRIVER=operator` 改由 NVIDIA GPU Operator 安裝與升級，步驟見 [docs/gpu-driver.md](docs/gpu-driver.md)。
+
 ## 壓測
 
 ```bash
@@ -82,4 +94,5 @@ make test
 
 - OOMKilled 告警只涵蓋主機記憶體，GPU 記憶體不足不會觸發。
 - 成本只計 GPU node，不含 system node 與磁碟。
+- TTFT 告警門檻是 2 秒，但 vLLM 的 histogram 在 1 到 2.5 秒之間沒有分界，p95 落在這個區間時是內插的估計值，可能誤報。
 - 模型每次啟動都重新下載，沒有快取。

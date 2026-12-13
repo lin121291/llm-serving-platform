@@ -1,0 +1,4 @@
+apiVersion: v2
+name: gpu-operator-quota
+description: 允許 GPU Operator 在自己的 namespace 使用 system critical 的 PriorityClass（GKE 預設不允許）
+version: 0.1.0

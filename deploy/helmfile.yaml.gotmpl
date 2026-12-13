@@ -2,10 +2,13 @@ environments:
   local:
     values:
       - dcgm: {enabled: false}
+      - gpuOperator: {enabled: false}
       - smallModel: {enabled: {{ eq (env "MODELS" | default "1") "2" }}}
   dev:
     values:
-      - dcgm: {enabled: true}
+      # GPU Operator 內建 dcgm-exporter，兩者只裝一個
+      - dcgm: {enabled: {{ ne (env "GPU_DRIVER") "operator" }}}
+      - gpuOperator: {enabled: {{ eq (env "GPU_DRIVER") "operator" }}}
       - smallModel: {enabled: {{ eq (env "MODELS" | default "1") "2" }}}
 ---
 repositories:
@@ -13,6 +16,8 @@ repositories:
     url: https://kedacore.github.io/charts
   - name: nvidia-dcgm
     url: https://nvidia.github.io/dcgm-exporter/helm-charts
+  - name: nvidia
+    url: https://helm.ngc.nvidia.com/nvidia
 
 helmDefaults:
   wait: true
@@ -78,3 +83,21 @@ releases:
       - monitoring/kps
     values:
       - environments/dev/dcgm.yaml
+
+  # 以下兩個只在 GPU_DRIVER=operator 時安裝，見 docs/gpu-driver.md
+  - name: gpu-operator-quota
+    namespace: gpu-operator
+    chart: charts/gpu-operator-quota
+    condition: gpuOperator.enabled
+
+  - name: gpu-operator
+    namespace: gpu-operator
+    chart: nvidia/gpu-operator
+    version: v26.7.3
+    condition: gpuOperator.enabled
+    needs:
+      - gpu-operator/gpu-operator-quota
+      - monitoring/kps
+    values:
+      - environments/dev/gpu-operator.yaml
+      - driver: {version: {{ env "GPU_DRIVER_VERSION" | default "580.196.11" | quote }}}

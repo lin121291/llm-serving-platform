@@ -2,6 +2,8 @@ locals {
   # check-leftovers.sh 依這個 label 尋找殘留資源
   labels = { project = "llm-serving-platform" }
   scopes = ["https://www.googleapis.com/auth/cloud-platform"]
+
+  gpu_operator = var.gpu_driver_mode == "operator"
 }
 
 resource "google_service_account" "node" {
@@ -86,15 +88,18 @@ resource "google_container_node_pool" "gpu" {
   name               = "gpu-l4-spot"
   location           = var.zone
   cluster            = google_container_cluster.this.name
-  initial_node_count = 0
+  initial_node_count = local.gpu_operator ? 1 : 0
 
   autoscaling {
-    min_node_count = 0
+    # Operator 模式下，新 node 要等 driver 裝好才有 GPU，因此保留 1 台，不從 0 擴展
+    min_node_count = local.gpu_operator ? 1 : 0
     max_node_count = var.gpu_max_nodes
   }
 
   node_config {
-    machine_type    = var.gpu_machine_type
+    machine_type = var.gpu_machine_type
+    # Operator 的 driver 容器只支援 Ubuntu
+    image_type      = local.gpu_operator ? "UBUNTU_CONTAINERD" : "COS_CONTAINERD"
     spot            = true
     disk_size_gb    = 100
     disk_type       = "pd-balanced"
@@ -102,12 +107,20 @@ resource "google_container_node_pool" "gpu" {
     oauth_scopes    = local.scopes
     resource_labels = local.labels
 
+    # 停用 GKE 內建的 device plugin，改用 Operator 的
+    labels = local.gpu_operator ? { "gke-no-default-nvidia-gpu-device-plugin" = "true" } : {}
+
+    # driver 容器編譯的核心模組沒有簽章，Secure Boot 會拒絕載入
+    shielded_instance_config {
+      enable_secure_boot = false
+    }
+
     guest_accelerator {
       type  = "nvidia-l4"
       count = 1
 
       gpu_driver_installation_config {
-        gpu_driver_version = "DEFAULT"
+        gpu_driver_version = local.gpu_operator ? "INSTALLATION_DISABLED" : "DEFAULT"
       }
     }
 

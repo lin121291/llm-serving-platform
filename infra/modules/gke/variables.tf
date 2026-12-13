@@ -41,3 +41,14 @@ variable "gpu_max_nodes" {
   type    = number
   default = 2
 }
+
+variable "gpu_driver_mode" {
+  type        = string
+  default     = "gke"
+  description = "gke：由 GKE 安裝 driver。operator：由 NVIDIA GPU Operator 安裝與升級"
+
+  validation {
+    condition     = contains(["gke", "operator"], var.gpu_driver_mode)
+    error_message = "gpu_driver_mode 只能是 gke 或 operator。"
+  }
+}

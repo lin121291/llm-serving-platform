@@ -1,0 +1,25 @@
+# driver 版本由 GPU_DRIVER_VERSION 決定，見 docs/gpu-driver.md
+driver:
+  enabled: true
+  upgradePolicy:
+    autoUpgrade: true
+    # 一次只升級一台，另一台繼續服務
+    maxParallelUpgrades: 1
+    maxUnavailable: 1
+    gpuPodDeletion:
+      force: false
+      timeoutSeconds: 300
+      # vLLM 的 /dev/shm 是 emptyDir，不允許刪除的話升級會卡住
+      deleteEmptyDir: true
+
+toolkit:
+  env:
+    # GKE 1.33 以上的已知問題：避免 toolkit 寫錯 containerd 設定
+    - name: RUNTIME_CONFIG_SOURCE
+      value: file
+
+dcgmExporter:
+  serviceMonitor:
+    enabled: true
+    interval: 15s
+    scrapeTimeout: 10s

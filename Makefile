@@ -5,6 +5,9 @@ ENV_FILE ?= .env
 ENV ?= local
 # 部署的模型數量，1 或 2
 MODELS ?= 1
+# GPU driver 的安裝方式：gke 或 operator，見 docs/gpu-driver.md
+GPU_DRIVER ?= gke
+GPU_DRIVER_VERSION ?= 580.196.11
 CLUSTER_LOCAL := llm-local
 CLUSTER_DEV := llm-dev
 PROMETHEUS_IMAGE := prom/prometheus:v3.17.0
@@ -12,7 +15,9 @@ PROMETHEUS_IMAGE := prom/prometheus:v3.17.0
 # 使用 repo 內的 kubeconfig，不讀也不改 ~/.kube/config。
 override KUBECONFIG := $(CURDIR)/.kube/config
 export KUBECONFIG
-export GCP_PROJECT GCP_ZONE GPU_NODE_HOURLY_USD MODELS
+export GCP_PROJECT GCP_ZONE GPU_NODE_HOURLY_USD MODELS GPU_DRIVER GPU_DRIVER_VERSION
+
+$(if $(filter $(GPU_DRIVER),gke operator),,$(error GPU_DRIVER 只能是 gke 或 operator，目前是 $(GPU_DRIVER)))
 
 ifeq ($(ENV),local)
   CTX := kind-$(CLUSTER_LOCAL)

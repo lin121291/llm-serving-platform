@@ -65,3 +65,8 @@ def test_dev_down_order():
 def test_local_up_does_not_touch_cloud():
     out = dry("up", "ENV=local").stdout
     assert "terragrunt" not in out and "gcloud" not in out
+
+
+def test_rejects_unknown_gpu_driver_mode():
+    r = dry("up", "ENV=dev", "GPU_DRIVER=oprator", **DEV)
+    assert r.returncode != 0 and "GPU_DRIVER" in r.stderr

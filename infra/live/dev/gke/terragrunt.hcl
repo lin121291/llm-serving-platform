@@ -32,4 +32,5 @@ inputs = {
   subnet_id           = dependency.network.outputs.subnet_id
   pods_range_name     = dependency.network.outputs.pods_range_name
   services_range_name = dependency.network.outputs.services_range_name
+  gpu_driver_mode     = get_env("GPU_DRIVER", "gke")
 }
