@@ -33,7 +33,8 @@ def test_dashboard_has_required_panels():
     exprs = " ".join(t["expr"] for p in panels for t in p["targets"])
     assert len(panels) == 8
     for metric in [
-        "DCGM_FI_DEV_GPU_UTIL", "vllm:kv_cache_usage_perc", "vllm:num_requests_waiting",
+        # dcgm-exporter 4.x 改名為 _RATIO（0~1）
+        "DCGM_FI_DEV_GPU_UTIL_RATIO", "vllm:kv_cache_usage_perc", "vllm:num_requests_waiting",
         "vllm:num_requests_running", "vllm:time_to_first_token_seconds_bucket",
         "vllm:inter_token_latency_seconds_bucket", "llm:output_tokens:rate5m",
         "llm:cost_usd_per_million_output_tokens", "llm:gpu_nodes:count",

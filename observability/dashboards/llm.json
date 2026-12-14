@@ -28,17 +28,17 @@
       },
       "fieldConfig": {
         "defaults": {
-          "unit": "percent",
+          "unit": "percentunit",
           "min": 0,
-          "max": 100
+          "max": 1
         },
         "overrides": []
       },
       "targets": [
         {
           "refId": "A",
-          "expr": "DCGM_FI_DEV_GPU_UTIL",
-          "legendFormat": "{{Hostname}}",
+          "expr": "DCGM_FI_DEV_GPU_UTIL_RATIO",
+          "legendFormat": "{{hostname}} GPU {{gpu}}",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"
