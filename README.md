@@ -1,40 +1,46 @@
 # llm-serving-platform
 
-在 GKE L4 spot 上執行 vLLM 的小型 serving 平台：依等待佇列自動擴縮，附看板、告警與壓測。
+在 AWS 上跑語言模型的小平台：排隊的請求變多時自動加開模型和機器，並附監控看板、告警與壓力測試。
 
 ```
-llm-d-benchmark ──> Service ──> vLLM pod x1~2（L4 spot node x0~2）
-                                  │ /metrics
-                 dcgm-exporter ──> Prometheus ──> Grafana / Alertmanager
-                                      │
-                                    KEDA ──> HPA ──> 調整 vLLM replica
-                                                       └─ Pending pod 觸發 GKE 加 node
+壓力測試 ──> 模型服務（1~2 份，每份一張 GPU）
+                 │
+               監控 ──> 看板、告警
+                 │
+               排隊變多 ──> 多開一份模型 ──> 多開一台 GPU 機器
 ```
 
-## 目前狀態
-
-| 項目 | 狀態 |
+| 用途 | 工具 |
 |---|---|
-| 本機環境（kind 加模擬的 vLLM） | 可執行，已實測 1→2→1 擴縮與 TTFT 告警 |
-| 壓測流程 | 已對模擬器完整執行一次 |
-| GKE 基礎設施、GPU Operator 模式 | 已通過離線檢查，**尚未部署** |
-| 真實 GPU 的效能、成本與擴縮時間 | 尚未量測 |
+| 模型服務 | vLLM |
+| 機器與叢集 | AWS EKS、Terraform、Terragrunt |
+| 自動擴縮 | KEDA、Cluster Autoscaler |
+| 監控 | Prometheus、Grafana |
+| 壓力測試 | llm-d-benchmark |
 
-`results/` 目前的內容都來自模擬器，不是效能數據。
+## 實測結果
 
-設計與取捨見[設計文件](docs/superpowers/specs/2026-12-13-v1-vertical-slice-design.md)，後續步驟見[實作計畫](docs/superpowers/plans/2026-12-13-v1-vertical-slice.md)。
+模型為 Qwen2.5-7B，單張 GPU，同時 128 個請求：
 
-## 環境
+| GPU | 每秒 token 數 | 等第一個字 | 報告 |
+|---|---|---|---|
+| AWS T4 | 228 | 2.2 秒 | [AWS 實測報告](results/eks-t4-report.md) |
+| 本機 RTX 2080 SUPER | 302 | 46 秒 | [本機實測報告](results/local-2080-report.md) |
 
-`local` 環境使用 kind 與模擬的 vLLM，不需要 GPU。`dev` 環境使用 GKE，**會產生費用**。
+## 在自己的電腦上跑
 
-## 本機環境
-
-需要 Docker、kind、helm、helmfile、uv（版本見 `.tool-versions`）。
+使用模擬的模型，不需要 GPU，也不花錢。需要 Docker、kind、helm、helmfile、uv（版本見 `.tool-versions`）。
 
 ```bash
 make cluster-local
 make up
+```
+
+打開看板（http://localhost:3000，不用登入）：
+
+```bash
+export KUBECONFIG=$PWD/.kube/config
+kubectl -n monitoring port-forward svc/kps-grafana 3000:80
 ```
 
 刪除：
@@ -43,75 +49,64 @@ make up
 make down
 ```
 
-叢集設定存在 repo 內的 `.kube/config`，不會更動 `~/.kube/config`。手動操作時先設定：
+## 在 AWS 上跑
 
-```bash
-export KUBECONFIG=$PWD/.kube/config
-```
+**會產生費用。** 另外需要 aws CLI、terraform、terragrunt、jq。
 
-看板（免登入，只能透過 port-forward 連線）：
-
-```bash
-kubectl -n monitoring port-forward svc/kps-grafana 3000:80
-```
-
-## GKE 環境
-
-另外需要 gcloud（含 `gke-gcloud-auth-plugin`）、terraform、terragrunt，以及 2 張 spot L4 的配額。把 `.env.example` 複製成 `.env` 並填入內容，再確認本機已就緒：
+1. 把 `.env.example` 複製成 `.env` 並填好。
+2. 向 AWS 申請 GPU 配額「All G and VT Spot Instance Requests」。一台 GPU 機器要 4，兩台要 8。只夠一台時，在 `.env` 設 `GPU_MAX_NODES=1`。
+3. 檢查工具、登入狀態和配額：
 
 ```bash
 make preflight
 ```
 
-```bash
-make infra-plan ENV=dev
-```
+4. 建立環境：
 
 ```bash
 make up ENV=dev
 ```
 
+5. 用完刪除，最後會檢查有沒有還在計費的機器：
+
 ```bash
 make down ENV=dev
 ```
 
-`make down` 最後會檢查是否還有會計費的 VM、磁碟或叢集。Terraform state 的 bucket 會保留。`prod` 只有設定檔，沒有任何指令會套用它。
+刪除後會留下一個 S3 bucket 和一個 DynamoDB table，用來記錄 Terraform 的狀態。監控的歷史資料會一併刪除。
 
-Prometheus 不使用永久磁碟，拆除環境後歷史資料會一併消失。
+預設的 GPU 是 L4。缺貨時在 `.env` 設 `GPU_INSTANCE_TYPE=g4dn.xlarge` 改用 T4。
 
-### 第二個模型
+## 其他功能
 
-`MODELS=2` 會多部署 `Qwen/Qwen2.5-1.5B-Instruct`（release `vllm-small`）。擴縮、TTFT 告警與成本都依模型分開計算。dev 的 GPU 配額是 2 張，所以兩個模型各固定 1 個 replica。
+同時跑第二個模型（Qwen2.5-1.5B）：
 
 ```bash
 make up MODELS=2
 ```
 
-### GPU driver
+自己管理 GPU 驅動程式的版本：見 [docs/gpu-driver.md](docs/gpu-driver.md)。
 
-預設由 GKE 安裝 driver。`GPU_DRIVER=operator` 改由 NVIDIA GPU Operator 安裝與升級，步驟見 [docs/gpu-driver.md](docs/gpu-driver.md)。
-
-## 壓測
+## 壓力測試
 
 ```bash
 make bench-tools
-```
-
-```bash
 make bench EXP=smoke MNS=2 RUN=1
 ```
 
-`MNS` 必須與目前部署的 `--max-num-seqs` 相同，否則會中止。原始結果在 `results/raw/`（不進版控），用 `benchmark/summarize.py` 整理成表格。
+`MNS` 是同時處理上限，要和目前部署的設定相同。結果存在 `results/raw/`。
 
-## 測試
+## 執行測試
 
 ```bash
 make test
 ```
 
-## 已知限制
+## 限制
 
-- OOMKilled 告警只涵蓋主機記憶體，GPU 記憶體不足不會觸發。
-- 成本只計 GPU node，不含 system node 與磁碟。
-- TTFT 告警門檻是 2 秒，但 vLLM 的 histogram 在 1 到 2.5 秒之間沒有分界，p95 落在這個區間時是內插的估計值，可能誤報。
-- 模型每次啟動都重新下載，沒有快取。
+- 記憶體不足的告警只看主機記憶體，不含 GPU 顯存。
+- 看板上的成本只算 GPU 機器。
+- 等待時間的告警在 1 到 2.5 秒之間是估計值，可能誤報。
+- 模型每次啟動都會重新下載。
+
+最初的設計文件在 [docs/superpowers/](docs/superpowers/)，當時使用的是 GCP。
