@@ -46,7 +46,7 @@ def test_rejects_label_that_differs_from_live_deployment(bench):
 
 
 def test_runs_with_limited_resources_and_records_environment(bench):
-    r = bench("compare", "32", "2", GPU_NODE_HOURLY_USD="0.3", PRICE_CHECKED_ON="2026-12-13", GCP_ZONE="asia-east1-a")
+    r = bench("compare", "32", "2", GPU_NODE_HOURLY_USD="0.3", PRICE_CHECKED_ON="2026-12-13", AWS_ZONE="us-west-2d")
     assert r.returncode == 0, r.stderr
     args = (bench.tmp / "args").read_text()
     for expected in ("harness.resources.cpu=2", "harness.resources.memory=4Gi", "images.benchmark.tag=v1.0.5",
@@ -56,7 +56,7 @@ def test_runs_with_limited_resources_and_records_environment(bench):
     assert args.index("\nrun\n") < args.index("--set")
     env = json.loads((bench.tmp / "raw/compare/mns32/run2/env.json").read_text())
     assert env["image"] == "vllm/vllm-openai:v0.35.0" and env["max_num_seqs"] == 32
-    assert env["gpu_node_hourly_usd"] == "0.3" and env["zone"] == "asia-east1-a"
+    assert env["gpu_node_hourly_usd"] == "0.3" and env["zone"] == "us-west-2d"
 
 
 def test_refuses_to_overwrite_results(bench):

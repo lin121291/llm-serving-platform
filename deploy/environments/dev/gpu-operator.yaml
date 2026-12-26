@@ -12,12 +12,6 @@ driver:
       # vLLM 的 /dev/shm 是 emptyDir，不允許刪除的話升級會卡住
       deleteEmptyDir: true
 
-toolkit:
-  env:
-    # GKE 1.33 以上的已知問題：避免 toolkit 寫錯 containerd 設定
-    - name: RUNTIME_CONFIG_SOURCE
-      value: file
-
 dcgmExporter:
   serviceMonitor:
     enabled: true

@@ -22,6 +22,9 @@ spec:
     spec:
       # 避免 Kubernetes 注入 VLLM_PORT=tcp://...，它會與 vLLM 的設定衝突
       enableServiceLinks: false
+      {{- with .Values.tolerations }}
+      tolerations: {{- toYaml . | nindent 8 }}
+      {{- end }}
       containers:
         - name: vllm
           image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"

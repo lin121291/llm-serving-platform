@@ -23,7 +23,7 @@ actual=$(jq -r '.spec.template.spec.containers[0].args | .[index("--max-num-seqs
 mkdir -p "$out"
 jq -n --argjson d "$deployment" \
   --arg experiment "$experiment" --argjson run "$run_number" --argjson mns "$max_num_seqs" \
-  --arg zone "${GCP_ZONE:-local}" --arg price "${GPU_NODE_HOURLY_USD:-}" \
+  --arg zone "${AWS_ZONE:-local}" --arg price "${GPU_NODE_HOURLY_USD:-}" \
   --arg priced "${PRICE_CHECKED_ON:-}" --arg started "$(date -u +%FT%TZ)" '{
     experiment: $experiment, run: $run, max_num_seqs: $mns,
     image: $d.spec.template.spec.containers[0].image,

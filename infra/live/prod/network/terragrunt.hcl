@@ -12,7 +12,6 @@ terraform {
 }
 
 inputs = {
-  project_id = include.root.locals.project_id
-  region     = include.root.locals.region
-  name       = local.env.cluster_name
+  name  = local.env.cluster_name
+  zones = include.root.locals.gpu_zones
 }

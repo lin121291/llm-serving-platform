@@ -1,114 +1,166 @@
-"""以假憑證離線執行 terraform plan，檢查會建立的資源。不會連線到 GCP。"""
+"""以假憑證離線執行 terraform plan，檢查會建立的資源。不會連線到 AWS。"""
 import json
 import os
+import shutil
 import subprocess
+import threading
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
 
+PROVIDER = """
+provider "aws" {
+  region                      = "us-west-2"
+  access_key                  = "fake"
+  secret_key                  = "fake"
+  skip_credentials_validation = true
+  skip_requesting_account_id  = true
+  skip_metadata_api_check     = true
+  endpoints { ssm = "%s" }
+}
+"""
 
-def plan(module, tmp_path, variables):
-    src = ROOT / "infra/modules" / module
-    env = {**os.environ, "TF_DATA_DIR": str(tmp_path / "data"), "GOOGLE_OAUTH_ACCESS_TOKEN": "fake",
+
+def plan(module, tmp_path, variables, ssm="http://127.0.0.1:9"):
+    src = tmp_path / "module"
+    shutil.copytree(ROOT / "infra/modules" / module, src, ignore=shutil.ignore_patterns(".terraform"))
+    (src / "provider.tf").write_text(PROVIDER % ssm)
+    env = {**{k: v for k, v in os.environ.items() if not k.startswith("AWS_")},
            "TF_PLUGIN_CACHE_DIR": str(ROOT / ".tools/terraform-plugins")}
     Path(env["TF_PLUGIN_CACHE_DIR"]).mkdir(parents=True, exist_ok=True)
+    (tmp_path / "vars.json").write_text(json.dumps(variables))
 
     def tf(*args):
         r = subprocess.run(["terraform", f"-chdir={src}", *args], capture_output=True, text=True, env=env)
         assert r.returncode == 0, r.stderr
         return r.stdout
 
-    tf("init", "-backend=false", "-input=false")
-    tf("plan", "-input=false", "-refresh=false", f"-state={tmp_path}/none.tfstate", f"-out={tmp_path}/plan",
-       *[f"-var={k}={v}" for k, v in variables.items()])
-    changes = json.loads(tf("show", "-json", f"{tmp_path}/plan"))["resource_changes"]
+    tf("init", "-backend=false", "-input=false", "-lockfile=readonly")
+    tf("plan", "-input=false", f"-out={tmp_path}/plan", f"-var-file={tmp_path}/vars.json")
+    changes = [c for c in json.loads(tf("show", "-json", f"{tmp_path}/plan"))["resource_changes"]
+               if c["mode"] == "managed"]
     assert all(c["change"]["actions"] == ["create"] for c in changes)
     return {c["address"]: c["change"]["after"] for c in changes}
 
 
-GKE_VARS = {
-    "project_id": "p", "zone": "asia-east1-a", "cluster_name": "llm-dev",
-    "network_id": "projects/p/global/networks/n",
-    "subnet_id": "projects/p/regions/asia-east1/subnetworks/s",
-    "pods_range_name": "pods", "services_range_name": "services",
-}
+EKS_VARS = {"cluster_name": "llm-dev", "subnet_ids": ["subnet-a", "subnet-d"], "node_subnet_id": "subnet-d",
+            "gpu_subnet_ids": ["subnet-a", "subnet-c", "subnet-d"]}
 
 
 @pytest.fixture(scope="module")
-def gke(tmp_path_factory):
-    return plan("gke", tmp_path_factory.mktemp("gke"), GKE_VARS)
+def eks(tmp_path_factory):
+    return plan("eks", tmp_path_factory.mktemp("eks"), EKS_VARS)
 
 
-def test_gpu_pool_is_spot_l4_and_scales_to_zero(gke):
-    pool = gke["google_container_node_pool.gpu"]
-    [scaling], [node] = pool["autoscaling"], pool["node_config"]
-    assert (scaling["min_node_count"], scaling["max_node_count"]) == (0, 2)
-    assert node["spot"] is True and node["machine_type"] == "g2-standard-4"
-    [gpu] = node["guest_accelerator"]
-    assert (gpu["type"], gpu["count"]) == ("nvidia-l4", 1)
-    assert [(t["key"], t["value"], t["effect"]) for t in node["taint"]] == [("nvidia.com/gpu", "present", "NO_SCHEDULE")]
+@pytest.fixture
+def fake_ssm():
+    """回傳固定 image ID 的 SSM，並記錄查詢的參數名稱。"""
+    names = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_POST(self):
+            name = json.loads(self.rfile.read(int(self.headers["Content-Length"])))["Name"]
+            names.append(name)
+            body = json.dumps({"Parameter": {"Name": name, "Type": "String", "Value": "ami-ubuntu", "Version": 1,
+                                             "ARN": "arn:aws:ssm:us-west-2::parameter" + name}}).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/x-amz-json-1.1")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *args):
+            pass
+
+    server = HTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{server.server_port}", names
+    server.shutdown()
 
 
-def test_system_pool_is_single_on_demand_node(gke):
-    pool = gke["google_container_node_pool.system"]
-    assert pool["node_count"] == 1
-    assert pool["node_config"][0]["machine_type"] == "e2-standard-4"
-    assert not pool["node_config"][0]["spot"]
+def test_gpu_group_is_spot_l4_and_scales_to_zero(eks):
+    group = eks["aws_eks_node_group.gpu"]
+    [scaling] = group["scaling_config"]
+    assert (scaling["min_size"], scaling["desired_size"], scaling["max_size"]) == (0, 0, 2)
+    assert group["capacity_type"] == "SPOT" and group["instance_types"] == ["g6.xlarge"]
+    assert group["labels"] == {"k8s.amazonaws.com/accelerator": "nvidia"}
+    assert [(t["key"], t["value"], t["effect"]) for t in group["taint"]] == [("nvidia.com/gpu", "present", "NO_SCHEDULE")]
 
 
-def test_cluster_can_be_destroyed_and_has_no_managed_monitoring(gke):
-    cluster = gke["google_container_cluster.this"]
-    assert cluster["location"] == "asia-east1-a"
+def test_system_group_is_single_on_demand_node(eks):
+    group = eks["aws_eks_node_group.system"]
+    [scaling] = group["scaling_config"]
+    assert (scaling["min_size"], scaling["max_size"]) == (1, 1)
+    assert group["instance_types"] == ["m6i.xlarge"] and group["capacity_type"] == "ON_DEMAND"
+
+
+def test_gpu_nodes_can_use_every_zone(eks):
+    # spot 常在單一可用區缺貨
+    assert set(eks["aws_eks_node_group.gpu"]["subnet_ids"]) == {"subnet-a", "subnet-c", "subnet-d"}
+    assert eks["aws_eks_node_group.system"]["subnet_ids"] == ["subnet-d"]
+
+
+def test_cluster_can_be_destroyed_and_avoids_extended_support(eks):
+    cluster = eks["aws_eks_cluster.this"]
     assert cluster["deletion_protection"] is False
-    [monitoring] = cluster["monitoring_config"]
-    assert monitoring["enable_components"] == ["SYSTEM_COMPONENTS"]
-    assert monitoring["managed_prometheus"][0]["enabled"] is False
+    assert cluster["upgrade_policy"][0]["support_type"] == "STANDARD"
 
 
-def test_nodes_use_dedicated_minimal_service_account(gke):
-    assert gke["google_project_iam_member.node"]["role"] == "roles/container.defaultNodeServiceAccount"
-    assert "google_service_account.node" in gke
+def test_nodes_use_minimal_managed_policies(eks):
+    attached = {v["policy_arn"].rsplit("/", 1)[1] for k, v in eks.items()
+                if k.startswith("aws_iam_role_policy_attachment.node")}
+    assert attached == {"AmazonEKSWorkerNodePolicy", "AmazonEKS_CNI_Policy", "AmazonEC2ContainerRegistryPullOnly"}
 
 
-def test_everything_is_labelled_for_leftover_check(gke):
-    assert gke["google_container_cluster.this"]["resource_labels"]["project"] == "llm-serving-platform"
-    for pool in ("gpu", "system"):
-        labels = gke[f"google_container_node_pool.{pool}"]["node_config"][0]["resource_labels"]
-        assert labels["project"] == "llm-serving-platform"
+def test_autoscaler_can_only_resize_this_cluster(eks):
+    association = eks["aws_eks_pod_identity_association.autoscaler"]
+    assert (association["namespace"], association["service_account"]) == ("kube-system", "cluster-autoscaler")
+    for s in json.loads(eks["aws_iam_role_policy.autoscaler"]["policy"])["Statement"]:
+        writes = [a for a in s["Action"] if not a.split(":")[1].startswith(("Describe", "Get"))]
+        if writes:
+            assert s["Condition"]["StringEquals"] == {
+                "aws:ResourceTag/k8s.io/cluster-autoscaler/llm-dev": "owned"}
 
 
-def test_network_has_ranges_and_keeps_apis_on_destroy(tmp_path):
-    r = plan("network", tmp_path, {"project_id": "p", "region": "asia-east1", "name": "llm-dev"})
-    ranges = r["google_compute_subnetwork.this"]["secondary_ip_range"]
-    assert {x["range_name"] for x in ranges} == {"pods", "services"}
-    assert r["google_compute_network.this"]["auto_create_subnetworks"] is False
-    apis = [v for k, v in r.items() if k.startswith("google_project_service.")]
-    assert {a["service"] for a in apis} == {
-        "compute.googleapis.com", "container.googleapis.com",
-        # gke module 建立 service account 與 IAM 綁定時需要
-        "iam.googleapis.com", "cloudresourcemanager.googleapis.com",
-    }
-    assert all(a["disable_on_destroy"] is False for a in apis)
+def test_instances_and_volumes_are_tagged_for_leftover_check(eks):
+    for group in ("gpu", "system"):
+        specs = eks[f"aws_launch_template.{group}"]["tag_specifications"]
+        assert {s["resource_type"] for s in specs} == {"instance", "volume"}
+        assert all(s["tags"]["project"] == "llm-serving-platform" for s in specs)
 
 
-def test_gke_installs_driver_by_default(gke):
-    node = gke["google_container_node_pool.gpu"]["node_config"][0]
-    driver = node["guest_accelerator"][0]["gpu_driver_installation_config"][0]
-    assert driver["gpu_driver_version"] == "DEFAULT"
-    assert node["image_type"] == "COS_CONTAINERD"
+def test_network_spans_two_zones_without_nat(tmp_path):
+    r = plan("network", tmp_path, {"name": "llm-dev", "zones": ["us-west-2d", "us-west-2a"]})
+    subnets = [v for k, v in r.items() if k.startswith("aws_subnet.")]
+    assert {s["availability_zone"] for s in subnets} == {"us-west-2a", "us-west-2d"}
+    assert len({s["cidr_block"] for s in subnets}) == 2
+    assert all(s["map_public_ip_on_launch"] for s in subnets)
+    assert not any("nat_gateway" in k or "aws_eip" in k for k in r)
 
 
-def test_operator_mode_leaves_driver_to_gpu_operator(tmp_path):
-    pool = plan("gke", tmp_path, {**GKE_VARS, "gpu_driver_mode": "operator"})["google_container_node_pool.gpu"]
-    [node] = pool["node_config"]
-    driver = node["guest_accelerator"][0]["gpu_driver_installation_config"][0]
-    assert driver["gpu_driver_version"] == "INSTALLATION_DISABLED"
-    # Operator 的 driver 容器只支援 Ubuntu，且未簽章的核心模組無法在 Secure Boot 下載入
-    assert node["image_type"] == "UBUNTU_CONTAINERD"
-    assert node["shielded_instance_config"][0]["enable_secure_boot"] is False
-    assert node["labels"]["gke-no-default-nvidia-gpu-device-plugin"] == "true"
-    assert node["spot"] is True
+def test_aws_image_provides_driver_by_default(eks):
+    assert eks["aws_eks_node_group.gpu"]["ami_type"] == "AL2023_x86_64_NVIDIA"
+    assert not eks["aws_launch_template.gpu"].get("image_id")
+
+
+def test_operator_mode_leaves_driver_to_gpu_operator(tmp_path, fake_ssm):
+    endpoint, names = fake_ssm
+    r = plan("eks", tmp_path, {**EKS_VARS, "gpu_driver_mode": "operator"}, ssm=endpoint)
+    group = r["aws_eks_node_group.gpu"]
+    assert group["ami_type"] == "CUSTOM" and group["capacity_type"] == "SPOT"
+    assert r["aws_launch_template.gpu"]["image_id"] == "ami-ubuntu"
+    assert "/ubuntu/eks/24.04/1.37/" in names[0]
     # 新 node 要等 Operator 裝好 driver 才有 GPU，不依賴從 0 擴展
-    assert pool["autoscaling"][0]["min_node_count"] == 1
+    assert group["scaling_config"][0]["min_size"] == 1
+
+
+def test_operator_bootstrap_script():
+    # 腳本含叢集建立後才有的值，plan 看不到內容，所以檢查原始碼
+    source = (ROOT / "infra/modules/eks/main.tf").read_text()
+    script = source.split("base64encode(<<-EOT")[1].split("EOT")[0]
+    for expected in ("/etc/eks/bootstrap.sh", "--apiserver-endpoint", "--b64-cluster-ca", "--node-labels=",
+                     "--register-with-taints=nvidia.com/gpu=present:NoSchedule"):
+        assert expected in script

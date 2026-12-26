@@ -1,0 +1,9 @@
+fullnameOverride: cluster-autoscaler
+
+autoDiscovery:
+  clusterName: llm-dev
+
+# IAM 權限以 Pod Identity 綁在這個名稱上，見 infra/modules/eks
+rbac:
+  serviceAccount:
+    name: cluster-autoscaler
