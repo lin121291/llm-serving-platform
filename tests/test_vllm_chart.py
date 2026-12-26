@@ -112,3 +112,10 @@ def test_second_model_is_pinned_and_uses_one_gpu():
     assert "--revision 989aa7980e4cf806f80c7fef2b1adb7bc71aa306" in a
     assert c["resources"]["limits"]["nvidia.com/gpu"] == 1
     assert r["ScaledObject"]["spec"]["maxReplicaCount"] == 1
+
+
+def test_dev_tolerates_gpu_node_taint():
+    for release in ("vllm", "vllm-small"):
+        pod = render("dev", release=release)["Deployment"]["spec"]["template"]["spec"]
+        assert [t["key"] for t in pod["tolerations"]] == ["nvidia.com/gpu"]
+    assert "tolerations" not in render("local")["Deployment"]["spec"]["template"]["spec"]

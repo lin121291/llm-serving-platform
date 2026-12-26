@@ -1,12 +1,14 @@
 environments:
   local:
     values:
+      - eks: {enabled: false}
       - dcgm: {enabled: false}
       - gpuOperator: {enabled: false}
       - smallModel: {enabled: {{ eq (env "MODELS" | default "1") "2" }}}
   dev:
     values:
-      # GPU Operator 內建 dcgm-exporter，兩者只裝一個
+      - eks: {enabled: true}
+      # GPU Operator 內建 device plugin 與 dcgm-exporter，不重複安裝
       - dcgm: {enabled: {{ ne (env "GPU_DRIVER") "operator" }}}
       - gpuOperator: {enabled: {{ eq (env "GPU_DRIVER") "operator" }}}
       - smallModel: {enabled: {{ eq (env "MODELS" | default "1") "2" }}}
@@ -18,6 +20,10 @@ repositories:
     url: https://nvidia.github.io/dcgm-exporter/helm-charts
   - name: nvidia
     url: https://helm.ngc.nvidia.com/nvidia
+  - name: nvidia-device-plugin
+    url: https://nvidia.github.io/k8s-device-plugin
+  - name: autoscaler
+    url: https://kubernetes.github.io/autoscaler
 
 helmDefaults:
   wait: true
@@ -49,8 +55,8 @@ releases:
     timeout: 1800
     values:
       - environments/{{ .Environment.Name }}/vllm.yaml
-      {{- if and .Values.smallModel.enabled (eq .Environment.Name "dev") }}
-      # GPU 配額是 2 張，第二個模型佔用一張，所以這裡不再擴到 2
+      {{- if and (eq .Environment.Name "dev") (or .Values.smallModel.enabled (eq (env "GPU_MAX_NODES") "1")) }}
+      # 可用的 GPU 只剩一張（第二個模型佔用一張，或 GPU node 上限是 1），不擴到 2
       - keda: {max: 1}
       {{- end }}
 
@@ -73,6 +79,25 @@ releases:
     values:
       - gpuNodeHourlyUsd: {{ if eq .Environment.Name "dev" }}{{ requiredEnv "GPU_NODE_HOURLY_USD" }}{{ else }}0{{ end }}
 
+  # EKS 沒有內建 node 擴縮。版本需與 cluster 的 Kubernetes 版本一致
+  - name: cluster-autoscaler
+    namespace: kube-system
+    chart: autoscaler/cluster-autoscaler
+    version: 9.60.1
+    condition: eks.enabled
+    values:
+      - environments/dev/cluster-autoscaler.yaml
+      - awsRegion: {{ env "AWS_REGION" | quote }}
+
+  # AWS 的 image 只含 driver，node 要有 device plugin 才會提供 GPU
+  - name: nvidia-device-plugin
+    namespace: kube-system
+    chart: nvidia-device-plugin/nvidia-device-plugin
+    version: 0.20.2
+    condition: dcgm.enabled
+    values:
+      - environments/dev/device-plugin.yaml
+
   # 只有 dev 有 GPU
   - name: dcgm-exporter
     namespace: monitoring
@@ -84,19 +109,13 @@ releases:
     values:
       - environments/dev/dcgm.yaml
 
-  # 以下兩個只在 GPU_DRIVER=operator 時安裝，見 docs/gpu-driver.md
-  - name: gpu-operator-quota
-    namespace: gpu-operator
-    chart: charts/gpu-operator-quota
-    condition: gpuOperator.enabled
-
+  # 只在 GPU_DRIVER=operator 時安裝，見 docs/gpu-driver.md
   - name: gpu-operator
     namespace: gpu-operator
     chart: nvidia/gpu-operator
     version: v26.7.3
     condition: gpuOperator.enabled
     needs:
-      - gpu-operator/gpu-operator-quota
       - monitoring/kps
     values:
       - environments/dev/gpu-operator.yaml

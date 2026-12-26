@@ -1,14 +1,10 @@
-# GKE 把 NVIDIA driver 裝在 node 的 /home/kubernetes/bin/nvidia
-extraHostVolumes:
-  - name: nvidia-install-dir
-    hostPath: /home/kubernetes/bin/nvidia
-extraVolumeMounts:
-  - name: nvidia-install-dir
-    mountPath: /usr/local/nvidia
-    readOnly: true
+# AWS 的 GPU image 以 nvidia 為預設 container runtime，由它掛入 driver。
+# 不申請 nvidia.com/gpu，避免佔用 vLLM 的 GPU
 extraEnv:
-  - name: LD_LIBRARY_PATH
-    value: /usr/local/nvidia/lib64
+  - name: NVIDIA_VISIBLE_DEVICES
+    value: all
+  - name: NVIDIA_DRIVER_CAPABILITIES
+    value: utility
 
 securityContext:
   privileged: true
@@ -24,7 +20,7 @@ affinity:
     requiredDuringSchedulingIgnoredDuringExecution:
       nodeSelectorTerms:
         - matchExpressions:
-            - key: cloud.google.com/gke-accelerator
+            - key: k8s.amazonaws.com/accelerator
               operator: Exists
 
 serviceMonitor:

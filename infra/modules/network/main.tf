@@ -1,39 +1,46 @@
-resource "google_project_service" "this" {
-  for_each = toset([
-    "compute.googleapis.com",
-    "container.googleapis.com",
-    # gke module 建立 service account 與 IAM 綁定時需要
-    "iam.googleapis.com",
-    "cloudresourcemanager.googleapis.com",
-  ])
-
-  project            = var.project_id
-  service            = each.value
-  disable_on_destroy = false
+locals {
+  tags = { project = "llm-serving-platform" }
 }
 
-resource "google_compute_network" "this" {
-  project                 = var.project_id
-  name                    = var.name
-  auto_create_subnetworks = false
+resource "aws_vpc" "this" {
+  cidr_block           = "10.0.0.0/16"
+  enable_dns_support   = true
+  enable_dns_hostnames = true
 
-  depends_on = [google_project_service.this]
+  tags = merge(local.tags, { Name = var.name })
 }
 
-resource "google_compute_subnetwork" "this" {
-  project       = var.project_id
-  region        = var.region
-  name          = var.name
-  network       = google_compute_network.this.id
-  ip_cidr_range = "10.0.0.0/22"
+resource "aws_internet_gateway" "this" {
+  vpc_id = aws_vpc.this.id
+  tags   = merge(local.tags, { Name = var.name })
+}
 
-  secondary_ip_range {
-    range_name    = "pods"
-    ip_cidr_range = "10.4.0.0/16"
+# Node 直接使用外部 IP，不建立 NAT Gateway 以節省費用
+resource "aws_subnet" "this" {
+  for_each = { for i, zone in var.zones : zone => i }
+
+  vpc_id                  = aws_vpc.this.id
+  availability_zone       = each.key
+  cidr_block              = cidrsubnet(aws_vpc.this.cidr_block, 4, each.value)
+  map_public_ip_on_launch = true
+
+  tags = merge(local.tags, { Name = "${var.name}-${each.key}" })
+}
+
+resource "aws_route_table" "this" {
+  vpc_id = aws_vpc.this.id
+
+  route {
+    cidr_block = "0.0.0.0/0"
+    gateway_id = aws_internet_gateway.this.id
   }
 
-  secondary_ip_range {
-    range_name    = "services"
-    ip_cidr_range = "10.5.0.0/20"
-  }
+  tags = merge(local.tags, { Name = var.name })
+}
+
+resource "aws_route_table_association" "this" {
+  for_each = aws_subnet.this
+
+  subnet_id      = each.value.id
+  route_table_id = aws_route_table.this.id
 }

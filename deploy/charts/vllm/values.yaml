@@ -9,6 +9,7 @@ args: []
 maxNumSeqs: 32
 
 resources: {}
+tolerations: []
 # 大於 0 時掛載記憶體型 /dev/shm，例如 2Gi
 shmSize: ""
 

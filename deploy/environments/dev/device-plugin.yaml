@@ -1,0 +1,8 @@
+# 預設依 Node Feature Discovery 的 label 選 node，這裡沒有安裝，改用 node group 的 label
+affinity:
+  nodeAffinity:
+    requiredDuringSchedulingIgnoredDuringExecution:
+      nodeSelectorTerms:
+        - matchExpressions:
+            - key: k8s.amazonaws.com/accelerator
+              operator: Exists

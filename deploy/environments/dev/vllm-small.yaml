@@ -21,6 +21,10 @@ resources:
     memory: 12Gi
     nvidia.com/gpu: 1
 
+# GPU node 帶有 taint，只接受需要 GPU 的 pod
+tolerations:
+  - {key: nvidia.com/gpu, operator: Exists, effect: NoSchedule}
+
 shmSize: 2Gi
 startupFailureThreshold: 120
 
